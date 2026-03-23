@@ -1,0 +1,103 @@
+version: '3.8'
+
+services:
+
+  nginx:
+    image: nginx:latest
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - auth-service
+      - document-service
+      - signing-service
+    networks:
+      - esignature-net
+      
+  
+  #Shared Storage Minio
+  minio:
+    image: minio/minio
+    container_name: minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: password
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio-data:/data
+    networks:
+      - esignature-net
+
+  auth-service: 
+    build: ./auth-service
+    container_name: auth-service
+    ports:
+      - 8081:8080
+    networks:
+      - esignature-net
+
+  document-service:
+    build: ./document-service
+    container_name: document-service
+    depends_on:
+      - kafka        
+      - minio
+    ports:
+      - 8082:8080
+    environment:
+      MINIO_URL: http://minio:9000
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: password
+    networks:
+      - esignature-net
+    
+  signing-service:
+    build: ./signing-service
+    container_name: signing-service
+    depends_on:
+      - kafka 
+    ports:
+      - 8083:8080
+    networks:
+      - esignature-net
+
+  # Its not needed for the latest version of kafka.
+  # zookeeper:
+  #   image: confluentinc/cp-zookeeper:latest
+  #   environment:
+  #     ZOOKEEPER_CLIENT_PORT: 2181
+  #   networks:
+  #     - esignature-net
+    
+  kafka:
+    image: confluentinc/cp-kafka:latest
+    container_name: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      # --- KRaft Specific Settings (Required for 'latest') ---
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:29093'
+      KAFKA_LISTENERS: 'PLAINTEXT://kafka:9092,CONTROLLER://kafka:29093'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://kafka:9092'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # Create a unique ID for the cluster
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk' 
+    networks:
+      - esignature-net
+  
+networks:
+  esignature-net:
+    driver: bridge
+
+volumes:
+  minio-data:
